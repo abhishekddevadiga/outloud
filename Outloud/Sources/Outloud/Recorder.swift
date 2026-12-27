@@ -11,6 +11,9 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
     /// Loudness from 0 to 1, about 30 times a second, on the main thread.
     var onLevel: (@MainActor (Float) -> Void)?
 
+    /// Every piece of audio as it arrives, on a background queue. Set once, before recording.
+    var onAudio: (@Sendable (Data) -> Void)?
+
     private let control = DispatchQueue(label: "Outloud recorder control", qos: .userInteractive)
     private let samples = DispatchQueue(label: "Outloud recorder samples", qos: .userInteractive)
 
@@ -108,6 +111,7 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard isCapturing, let data = try? buffer.dataBuffer?.dataBytes() else { return }
         pcm.append(data)
+        onAudio?(data)
         data.withUnsafeBytes { bytes in
             for sample in bytes.bindMemory(to: Int16.self) {
                 let value = Float(sample) / 32768

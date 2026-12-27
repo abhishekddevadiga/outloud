@@ -14,6 +14,8 @@ public struct DictationConfig: Sendable {
     public var model: CleanupModel
     public var cleanupKey: String
     public var instructions: String
+    public var style = WritingStyle.standard
+    public var shortcuts: [VoiceShortcut] = []
 
     public init(speech: SpeechService, speechKey: String, language: String, vocabulary: String, cleanupEnabled: Bool,
                 model: CleanupModel, cleanupKey: String, instructions: String) {
@@ -68,6 +70,10 @@ public final class DictationEngine: Sendable {
         let transcribed = Date()
         result.speechSeconds = transcribed.timeIntervalSince(start)
 
+        if let text = VoiceShortcut.text(for: result.raw, in: config.shortcuts) {
+            result.cleaned = text
+            return result
+        }
         guard !result.raw.isEmpty, config.cleanupEnabled else { return result }
         guard !config.cleanupKey.isEmpty else {
             result.cleanupProblem = "No \(config.model.name) API key"
@@ -125,7 +131,7 @@ public final class DictationEngine: Sendable {
     }
 
     private func clean(_ raw: String, config: DictationConfig) async throws -> String {
-        let answer = try await ask(Prompt.cleanup(raw), instructions: config.instructions, config: config)
+        let answer = try await ask(Prompt.cleanup(raw, style: config.style), instructions: config.instructions, config: config)
         let cleaned = try Prompt.unwrap(answer, tag: "transcript")
         // Cleanup never makes text much longer. If it did, the model answered the dictation
         // instead of cleaning it. Custom instructions may legitimately expand, so leave those be.

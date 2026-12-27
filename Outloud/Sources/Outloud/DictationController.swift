@@ -12,6 +12,7 @@ final class DictationController {
     private let recorder = Recorder()
     private let engine = DictationEngine()
     private let paster = Paster()
+    private let captions = LiveCaptions()
     private let log = Logger(subsystem: "com.outloud.app", category: "dictation")
 
     /// Asks the app to open a window, because dictation can't work until the user does something there.
@@ -27,6 +28,7 @@ final class DictationController {
     /// The newest job. Each job waits for the one before it, so text always lands in spoken order.
     private var lastJob: Task<Void, Never>?
     private var pendingJobs = 0
+    private var toldAboutCaptions = false
     private var handsFreeLimit: Task<Void, Never>?
 
     init(settings: AppSettings, history: HistoryStore, permissions: Permissions, indicator: Indicator) {
@@ -34,16 +36,28 @@ final class DictationController {
         self.history = history
         self.permissions = permissions
         self.indicator = indicator
-        recorder.onLevel = { indicator.add(level: $0) }
+        recorder.onLevel = { indicator.motion.level = $0 }
+        recorder.onAudio = { [feed = captions.feed] in feed.append($0) }
+        captions.onText = { indicator.caption = $0 }
+        captions.onProblem = { [weak self] problem in
+            // Once is enough: dictation itself works without live words.
+            guard let self, !self.toldAboutCaptions else { return }
+            self.toldAboutCaptions = true
+            indicator.notice = problem
+        }
     }
 
-    func prepareMicrophone() { if permissions.microphone { recorder.prepare() } }
+    func prepareMicrophone() {
+        guard permissions.microphone else { return }
+        recorder.prepare()
+        if settings.liveWords { captions.prepare(language: settings.language) }
+    }
 
     func handle(_ action: HoldToTalk.Action) {
         switch action {
         case .start: start()
         case .handsFree: goHandsFree()
-        case .edit: if isRecording { indicator.hint = "Say what to change" }
+        case .edit: if isRecording { indicator.mode = .edit }
         case .stop(let edit): stop(edit: edit)
         case .cancel: cancel()
         }
@@ -53,18 +67,20 @@ final class DictationController {
         guard permissions.microphone else { onNeedsSetup?(); return }
         guard !settings.speechKey.isEmpty else { onNeedsKey?(); return }
         isRecording = true
-        indicator.show(.listening)
         recorder.start { [weak self] message in
             guard let self, self.isRecording else { return }
             self.isRecording = false
+            self.captions.stop()
             self.indicator.show(.message(message))
         }
-        engine.prewarm(settings.dictationConfig)
+        indicator.show(.listening) // after the microphone, so drawing can't cost the first word
+        engine.prewarm(settings.dictationConfig(for: nil))
+        if settings.liveWords { captions.start(language: settings.language, vocabulary: settings.vocabulary) }
     }
 
     private func goHandsFree() {
         guard isRecording else { return }
-        indicator.hint = "Tap fn when done"
+        indicator.mode = .handsFree
         handsFreeLimit = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(HoldToTalk.handsFreeLimit * 1_000_000_000))
             if !Task.isCancelled { self?.stop(edit: false) }
@@ -75,6 +91,7 @@ final class DictationController {
         handsFreeLimit?.cancel()
         guard isRecording else { return }
         isRecording = false
+        captions.stop()
         recorder.cancel()
         indicator.show(pendingJobs > 0 ? .working : .hidden)
     }
@@ -83,6 +100,7 @@ final class DictationController {
         handsFreeLimit?.cancel()
         guard isRecording else { return }
         isRecording = false
+        captions.stop()
         indicator.show(.working)
         enqueue(edit: edit) { [recorder] in await recorder.stop() }
     }
@@ -96,7 +114,7 @@ final class DictationController {
 
     private func enqueue(edit: Bool, _ audio: @escaping () async -> Data) {
         let previous = lastJob
-        let config = settings.dictationConfig
+        let config = settings.dictationConfig(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
         pendingJobs += 1
         lastJob = Task {
             let problem = edit
@@ -108,7 +126,7 @@ final class DictationController {
             if let problem {
                 indicator.show(.message(problem))
             } else if pendingJobs == 0 {
-                indicator.show(.hidden)
+                indicator.show(.done)
             }
         }
     }

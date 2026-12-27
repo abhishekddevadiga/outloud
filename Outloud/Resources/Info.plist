@@ -8,11 +8,12 @@
 	<key>CFBundleExecutable</key><string>Outloud</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>4.0</string>
-	<key>CFBundleVersion</key><string>4</string>
+	<key>CFBundleShortVersionString</key><string>7.0</string>
+	<key>CFBundleVersion</key><string>7</string>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>NSSpeechRecognitionUsageDescription</key><string>Outloud shows your words in the notch while you speak. This happens on your Mac.</string>
 	<key>NSMicrophoneUsageDescription</key><string>Outloud records your voice while you hold the fn key and turns it into text.</string>
 </dict>
 </plist>

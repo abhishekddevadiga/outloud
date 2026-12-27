@@ -278,7 +278,101 @@ final class CoreTests: XCTestCase {
                        [.start, .edit, .stop(edit: true), .start, .stop(edit: false)])
     }
 
+    func testWaveMotion() {
+        let motion = WaveMotion()
+        func run(_ seconds: Double, from start: Double) -> WaveMotion.Frame {
+            var frame = motion.advance(to: start)
+            for step in 1...Int(seconds * 60) { frame = motion.advance(to: start + Double(step) / 60) }
+            return frame
+        }
+        func height(_ frame: WaveMotion.Frame) -> Double {
+            (0..<4).flatMap { ribbon in (0...100).map { abs(frame.offset(ribbon: ribbon, x: Double($0) / 100)) } }.max()!
+        }
+        let quiet = run(1, from: 0)
+        motion.level = 5 // out of range on purpose
+        let loud = run(1, from: 1)
+        XCTAssertGreaterThan(height(loud), 3 * height(quiet))
+        XCTAssertLessThanOrEqual(height(loud), 1)
+        XCTAssertGreaterThan(height(quiet), 0)
+        motion.isWorking = true
+        XCTAssertEqual(run(2, from: 2).focus, 1, accuracy: 0.01)
+        XCTAssertEqual(loud.offset(ribbon: 1, x: 0), 0, accuracy: 0.001)
+        XCTAssertEqual(loud.offset(ribbon: 1, x: 1), 0, accuracy: 0.001)
+    }
+
     // MARK: Text
+
+    func testShortcuts() async throws {
+        let shortcuts = [VoiceShortcut(phrase: "", text: "never"), VoiceShortcut(phrase: "my address", text: "12 MG Road\nBengaluru"),
+                         VoiceShortcut(phrase: "मेरा पता", text: "x"), VoiceShortcut(phrase: "empty", text: "")]
+        for (spoken, expected) in [("My address.", "12 MG Road\nBengaluru"), ("what's my address", nil), ("", nil), ("…", nil),
+                                   ("मेरा पता।", "x"), ("Empty", nil)] as [(String, String?)] {
+            XCTAssertEqual(VoiceShortcut.text(for: spoken, in: shortcuts), expected, spoken)
+        }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubProtocol.self]
+        var config = DictationConfig(speech: .groq, speechKey: "s", language: "", vocabulary: "", cleanupEnabled: true,
+                                     model: .groqOSS, cleanupKey: "c", instructions: defaultCleanupInstructions)
+        config.shortcuts = shortcuts
+        StubProtocol.handler = {
+            XCTAssertTrue($0.url!.path.hasSuffix("transcriptions"), "a shortcut needs no cleanup")
+            return (200, #"{"text":"My address."}"#)
+        }
+        let result = try await DictationEngine(configuration: configuration).process(clip: .m4a(Data([1])), config: config)
+        XCTAssertEqual(result.cleaned, "12 MG Road\nBengaluru")
+    }
+
+    func testStyleStaysOutOfInstructions() throws {
+        XCTAssertEqual(Prompt.cleanup("hi"), Prompt.cleanup("hi", style: .standard))
+        for style in WritingStyle.allCases where style != .standard {
+            let prompt = Prompt.cleanup("hi", style: style)
+            XCTAssertTrue(prompt.contains(try XCTUnwrap(style.request)))
+            XCTAssertTrue(prompt.hasSuffix("\n<transcript>\nhi\n</transcript>"))
+        }
+    }
+
+    func testStats() {
+        XCTAssertEqual(DictationStats([]).averageWait, nil)
+        XCTAssertEqual(DictationStats([]).secondsSaved, 0)
+        let words = Array(repeating: "word", count: 100).joined(separator: " ")
+        let stats = DictationStats([
+            HistoryEntry(result: DictationResult(raw: words, cleaned: "x", speechSeconds: 1, cleanupSeconds: 2), app: nil),
+            HistoryEntry(result: DictationResult(raw: "one\ntwo", cleanupProblem: "offline", speechSeconds: 1), app: nil),
+            HistoryEntry(result: DictationResult(raw: "old"), app: nil),
+        ])
+        XCTAssertEqual([stats.dictations, stats.words, stats.cleanupFailures], [3, 103, 1])
+        XCTAssertEqual(stats.averageWait, 2)
+        XCTAssertEqual(stats.longestWait, 3)
+        XCTAssertEqual(stats.averageCleanup, 2)
+        XCTAssertEqual(stats.secondsSaved, 103 * 1.1 - 4, accuracy: 0.001)
+    }
+
+    func testLiveTranscript() {
+        func text(_ updates: [(String, Bool)]) -> String {
+            var transcript = LiveTranscript()
+            for (partial, ends) in updates { transcript.update(partial, endsUtterance: ends) }
+            return transcript.text
+        }
+        // Growing and corrected guesses replace each other.
+        XCTAssertEqual(text([("I", false), ("Eye scream", false), ("Ice cream is", false)]), "Ice cream is")
+        // Forgetting after a pause: the earlier part stays, also if the next part starts alike.
+        XCTAssertEqual(text([("I think we should go.", false), ("I", false), ("I want tea", false)]), "I think we should go. I want tea")
+        XCTAssertEqual(text([("Hello", true), ("My name", false)]), "Hello My name")
+        // Not forgetting after a pause: nothing is doubled.
+        XCTAssertEqual(text([("Hello there", true), ("Hello there. My name", false)]), "Hello there. My name")
+        XCTAssertEqual(text([("Hello there", true), ("", true)]), "Hello there")
+
+        var long = LiveTranscript()
+        for index in 0..<400 {
+            long.update("word\(index)", endsUtterance: true)
+            long.finishPart()
+        }
+        XCTAssertTrue(long.recent.hasSuffix("word398 word399"))
+        XCTAssertTrue(long.recent.hasPrefix("word"))
+        XCTAssertTrue((500...900).contains(long.recent.count))
+        XCTAssertTrue(long.text.hasSuffix(long.recent))
+    }
 
     func testSpacing() {
         for (previous, text, expected) in [

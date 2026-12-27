@@ -33,10 +33,13 @@ This builds the app on your Mac, copies it to `/Applications` and opens it. The 
 - Fastest setup: a Groq key (it then does both steps) and your language chosen in Settings.
 - Add names and jargon under **Names and special words** so they are spelled right (Groq only).
 - Groq counts its free limit per model. When one runs out, Outloud moves to a second one.
+- **Styles and Shortcuts…** in the menu sets how text reads in each app, and phrases that type longer texts. Both are stored unencrypted in the app's preferences.
+- **Performance…** shows average and longest wait, words spoken and estimated time saved.
 - Each entry in History shows how long speech and cleanup took. Switch service or model in Settings if one is slow.
 - If cleanup fails or has no key, the raw text is pasted and the indicator says why.
 - API keys are in your login Keychain. History is an unencrypted file only your user account can read: `~/Library/Application Support/Outloud/history.jsonl`.
 - The first install makes a signing certificate, "Outloud Local Signing", in your login Keychain, so macOS keeps the Accessibility permission when you update. If macOS asks about using it, or about your saved API keys, enter your Mac password and click **Always Allow**.
+- The live words in the notch come from the recogniser built into macOS and are made on your Mac. If they don't appear, allow Outloud under Privacy & Security → Speech Recognition and turn on Dictation under Keyboard (set its shortcut to something other than fn).
 - Voice editing sends the selected text to the cleanup model. In dictation, Outloud looks at the one character before the cursor to decide on a space, and sends it nowhere.
 
 ## Code

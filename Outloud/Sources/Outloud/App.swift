@@ -58,6 +58,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         show("History", resizable: true) { HistoryView(history: history) }
     }
 
+    @objc private func showStats() {
+        show("Performance") { StatsView(history: history) }
+    }
+
+    @objc private func showPersonalize() {
+        show("Styles and Shortcuts") { PersonalizeView(settings: settings) }
+    }
+
     @objc private func showSettings() {
         show("Settings") { SettingsView(settings: settings) }
     }
@@ -111,6 +119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             item("Retry Failed Dictation", #selector(retryFailed)),
             .separator(),
             item("History…", #selector(showHistory)),
+            item("Performance…", #selector(showStats)),
+            item("Styles and Shortcuts…", #selector(showPersonalize)),
             item("Settings…", #selector(showSettings), ","),
             item("Setup…", #selector(showSetup)),
             .separator(),
@@ -175,6 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             ]),
             submenu("Window", [
                 item("History", #selector(showHistory), "0"),
+                item("Performance", #selector(showStats)),
+                item("Styles and Shortcuts", #selector(showPersonalize)),
                 item("Setup", #selector(showSetup)),
                 .separator(),
                 NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m"),

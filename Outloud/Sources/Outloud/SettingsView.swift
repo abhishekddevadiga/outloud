@@ -54,6 +54,13 @@ struct SettingsView: View {
                 LabeledContent("Cancel", value: "Esc")
             }
 
+            Section("Live words") {
+                Toggle("Show my words in the notch as I speak", isOn: $settings.liveWords)
+                Text("A quick preview made on this Mac. Outloud pastes the more accurate version when you stop. If no words appear, open System Settings, allow Outloud under Privacy & Security → Speech Recognition, and turn on Dictation under Keyboard.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Speech to text") {
                 Picker("Service", selection: $settings.speech) {
                     ForEach(SpeechService.allCases) { Text($0.label).tag($0) }
