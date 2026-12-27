@@ -3,7 +3,7 @@ import Security
 
 /// API keys live in the login Keychain, encrypted by macOS.
 enum Keychain {
-    enum Item: String { case elevenLabs = "ElevenLabs API key", gemini = "Gemini API key" }
+    enum Item: String { case groq = "Groq API key", elevenLabs = "ElevenLabs API key", gemini = "Gemini API key" }
 
     private static func query(_ item: Item) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.outloud.app", kSecAttrAccount: item.rawValue]

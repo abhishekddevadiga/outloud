@@ -4,7 +4,7 @@ import OutloudCore
 /// Watches the fn key everywhere with a CGEvent tap (needs only the Accessibility permission).
 /// The tap runs on its own thread, so a busy UI can never delay the user's typing.
 final class HotkeyMonitor {
-    /// Marks the ⌘V that Outloud itself sends, so it doesn't count as "another key".
+    /// Marks the ⌘V and ⌘C that Outloud itself sends, so they don't count as "another key".
     static let syntheticEventTag: Int64 = 0x4F55544C
 
     /// Called on the main thread.
@@ -22,8 +22,8 @@ final class HotkeyMonitor {
         guard let port = CGEvent.tapCreate(
             tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask,
             callback: { _, type, event, context in
-                Unmanaged<HotkeyMonitor>.fromOpaque(context!).takeUnretainedValue().handle(type, event)
-                return Unmanaged.passUnretained(event)
+                let isOurs = Unmanaged<HotkeyMonitor>.fromOpaque(context!).takeUnretainedValue().handle(type, event)
+                return isOurs ? nil : Unmanaged.passUnretained(event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque())
         else { return false }
@@ -46,31 +46,44 @@ final class HotkeyMonitor {
         CFMachPortInvalidate(port)
     }
 
-    private func handle(_ type: CGEventType, _ event: CGEvent) {
+    /// Returns true to keep the event from reaching other apps.
+    private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
         let input: HoldToTalk.Event
+        let key = event.getIntegerValueField(.keyboardEventKeycode)
         switch type {
         case .flagsChanged:
-            let fnIsDown = event.flags.contains(.maskSecondaryFn)
-            // 63 is the fn/🌐 key itself. Arrow and F-keys also set the fn flag, so check the key.
-            if fnIsDown {
-                guard event.getIntegerValueField(.keyboardEventKeycode) == 63 else { return }
-                input = .fnDown
-            } else {
+            if !event.flags.contains(.maskSecondaryFn) {
                 input = .fnUp
+            } else if key == 63 { // the fn/🌐 key itself; arrow and F-keys also set the fn flag
+                // Shift may already be down when fn goes down.
+                if event.flags.contains(.maskShift) { send(.fnDown) }
+                input = event.flags.contains(.maskShift) ? .shift : .fnDown
+            } else if event.flags.contains(.maskShift) {
+                input = .shift
+            } else {
+                return false
             }
         case .keyDown:
-            guard event.getIntegerValueField(.eventSourceUserData) != Self.syntheticEventTag else { return }
-            input = .otherKey
+            guard event.getIntegerValueField(.eventSourceUserData) != Self.syntheticEventTag else { return false }
+            input = key == 53 ? .escape : .otherKey
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             // The release may have been missed, so end any recording. Re-enable only while still
             // trusted: fighting a revoked permission can lock up the keyboard.
             if AXIsProcessTrusted(), let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             input = .interrupted
         default:
-            return
+            return false
         }
-        guard let action = state.handle(input, at: ProcessInfo.processInfo.systemUptime) else { return }
+        let didSomething = send(input)
+        // An Esc that cancels a recording shouldn't also close the user's dialog.
+        return didSomething && input == .escape
+    }
+
+    @discardableResult
+    private func send(_ input: HoldToTalk.Event) -> Bool {
+        guard let action = state.handle(input, at: ProcessInfo.processInfo.systemUptime) else { return false }
         let onAction = onAction
         DispatchQueue.main.async { MainActor.assumeIsolated { onAction(action) } }
+        return true
     }
 }

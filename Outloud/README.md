@@ -15,15 +15,29 @@ This builds the app on your Mac, copies it to `/Applications` and opens it. The 
 1. **Microphone:** System Settings → Privacy & Security → Microphone → turn on Outloud.
 2. **Accessibility:** System Settings → Privacy & Security → Accessibility → turn on Outloud.
 3. **fn key:** System Settings → Keyboard → "Press 🌐 key to" → **Do Nothing**. Otherwise fn also opens the emoji picker.
-4. **API keys:** [ElevenLabs](https://elevenlabs.io/app/settings/api-keys) (required) and [Gemini](https://aistudio.google.com/apikey) (for cleanup).
+4. **API keys:** a free [Groq](https://console.groq.com/keys) key, or an [ElevenLabs](https://elevenlabs.io/app/settings/api-keys) one, plus [Gemini](https://aistudio.google.com/apikey) for cleanup. Groq can also do the cleanup, so one key is enough.
+
+## Keys
+
+| Do this | To |
+| --- | --- |
+| Hold fn | Dictate |
+| Double-tap fn, later tap fn | Dictate hands-free, for up to 10 minutes |
+| Select text, hold fn + Shift | Say how to change it: "make this shorter", "translate to Hindi" |
+| Esc | Cancel the recording |
 
 ## Good to know
 
-- Pressing any other key while holding fn cancels the recording. So does a tap shorter than a quarter second.
+- Pressing any other key while holding fn cancels the recording. Hands-free, only Esc does.
 - If transcription fails, the audio is kept in memory: menu bar icon → **Retry Failed Dictation**.
+- Fastest setup: a Groq key (it then does both steps) and your language chosen in Settings.
+- Add names and jargon under **Names and special words** so they are spelled right (Groq only).
+- Groq counts its free limit per model. When one runs out, Outloud moves to a second one.
+- Each entry in History shows how long speech and cleanup took. Switch service or model in Settings if one is slow.
 - If cleanup fails or has no key, the raw text is pasted and the indicator says why.
 - API keys are in your login Keychain. History is an unencrypted file only your user account can read: `~/Library/Application Support/Outloud/history.jsonl`.
-- Without a signing certificate, macOS treats each rebuild as a new app: allow Accessibility again, and enter your Mac password and click **Always Allow** if asked about the Keychain. Signing into Xcode with an Apple ID and creating an "Apple Development" certificate avoids this; `build.sh` picks it up by itself.
+- The first install makes a signing certificate, "Outloud Local Signing", in your login Keychain, so macOS keeps the Accessibility permission when you update. If macOS asks about using it, or about your saved API keys, enter your Mac password and click **Always Allow**.
+- Voice editing sends the selected text to the cleanup model. In dictation, Outloud looks at the one character before the cursor to decide on a space, and sends it nowhere.
 
 ## Code
 
@@ -33,4 +47,4 @@ This builds the app on your Mac, copies it to `/Applications` and opens it. The 
 | `Sources/Outloud` | The Mac app. `DictationController.swift` ties everything together. |
 | `Tests` | `swift test` (needs full Xcode, not just the command line tools) |
 
-Models are set in `ElevenLabs.swift` (`scribe_v2`) and `Gemini.swift`.
+Models are set in `Groq.swift`, `ElevenLabs.swift` (`scribe_v2`) and `CleanupModel.swift`.

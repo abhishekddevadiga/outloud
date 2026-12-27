@@ -1,19 +1,30 @@
 import OutloudCore
+import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
+    @State private var groqKey = ""
     @State private var elevenLabsKey = ""
     @State private var geminiKey = ""
     @State private var saveError: String?
+    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
 
-    private var hasUnsavedKeys: Bool { elevenLabsKey != settings.elevenLabsKey || geminiKey != settings.geminiKey }
+    private static let languages = [
+        "en", "hi", "ar", "bn", "zh", "nl", "fr", "de", "gu", "id", "it", "ja", "kn", "ko", "ml", "mr",
+        "pl", "pt", "pa", "ru", "es", "ta", "te", "tr", "uk", "ur", "vi",
+    ]
+
+    private var hasUnsavedKeys: Bool {
+        groqKey != settings.groqKey || elevenLabsKey != settings.elevenLabsKey || geminiKey != settings.geminiKey
+    }
 
     var body: some View {
         Form {
             Section {
-                SecureField("ElevenLabs", text: $elevenLabsKey, prompt: Text("Required"))
-                SecureField("Gemini", text: $geminiKey, prompt: Text("Needed for cleanup"))
+                SecureField("Groq", text: $groqKey, prompt: Text("Free. Does both steps"))
+                SecureField("ElevenLabs", text: $elevenLabsKey, prompt: Text("Only for Scribe v2"))
+                SecureField("Gemini", text: $geminiKey, prompt: Text("Only for Gemini cleanup"))
                 HStack {
                     if let saveError {
                         Text(saveError).foregroundStyle(.red)
@@ -28,17 +39,44 @@ struct SettingsView: View {
                 Text("API keys")
             } footer: {
                 HStack(spacing: 16) {
+                    Link("Get a Groq key", destination: URL(string: "https://console.groq.com/keys")!)
                     Link("Get an ElevenLabs key", destination: URL(string: "https://elevenlabs.io/app/settings/api-keys")!)
                     Link("Get a Gemini key", destination: URL(string: "https://aistudio.google.com/apikey")!)
                 }
                 .font(.callout)
             }
 
+            Section("General") {
+                Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: setOpensAtLogin))
+                LabeledContent("Dictate", value: "Hold fn")
+                LabeledContent("Hands-free", value: "Double-tap fn, then tap fn to finish")
+                LabeledContent("Change selected text", value: "Hold fn + Shift")
+                LabeledContent("Cancel", value: "Esc")
+            }
+
+            Section("Speech to text") {
+                Picker("Service", selection: $settings.speech) {
+                    ForEach(SpeechService.allCases) { Text($0.label).tag($0) }
+                }
+                if settings.speechKey.isEmpty { missingKey }
+                Picker("Language", selection: $settings.language) {
+                    Text("Detect automatically").tag("")
+                    ForEach(Self.languages, id: \.self) { code in
+                        Text(Locale.current.localizedString(forLanguageCode: code) ?? code).tag(code)
+                    }
+                }
+                TextField("Names and special words", text: $settings.vocabulary, prompt: Text("Outloud, Priya, Kubernetes"))
+                Text("Choosing your language is faster and more accurate. Special words work with Groq only.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Cleanup") {
                 Toggle("Clean up my speech", isOn: $settings.cleanupEnabled)
                 Picker("Model", selection: $settings.model) {
-                    ForEach(GeminiModel.allCases) { Text($0.label).tag($0) }
+                    ForEach(CleanupModel.allCases) { Text($0.label).tag($0) }
                 }
+                if settings.cleanupEnabled, settings.cleanupKey.isEmpty { missingKey }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("Instructions")
@@ -55,16 +93,27 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 600)
+        .frame(width: 540, height: 680)
         .onAppear {
+            groqKey = settings.groqKey
             elevenLabsKey = settings.elevenLabsKey
             geminiKey = settings.geminiKey
         }
     }
 
+    private var missingKey: some View {
+        Text("This needs its API key above.").font(.callout).foregroundStyle(.orange)
+    }
+
+    private func setOpensAtLogin(_ on: Bool) {
+        try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+        opensAtLogin = SMAppService.mainApp.status == .enabled // shows what macOS really did
+    }
+
     private func save() {
         do {
-            try settings.saveKeys(elevenLabs: elevenLabsKey, gemini: geminiKey)
+            try settings.saveKeys(groq: groqKey, elevenLabs: elevenLabsKey, gemini: geminiKey)
+            groqKey = settings.groqKey
             elevenLabsKey = settings.elevenLabsKey
             geminiKey = settings.geminiKey
             saveError = nil

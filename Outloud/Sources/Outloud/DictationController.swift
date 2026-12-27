@@ -27,6 +27,7 @@ final class DictationController {
     /// The newest job. Each job waits for the one before it, so text always lands in spoken order.
     private var lastJob: Task<Void, Never>?
     private var pendingJobs = 0
+    private var handsFreeLimit: Task<Void, Never>?
 
     init(settings: AppSettings, history: HistoryStore, permissions: Permissions, indicator: Indicator) {
         self.settings = settings
@@ -41,14 +42,16 @@ final class DictationController {
     func handle(_ action: HoldToTalk.Action) {
         switch action {
         case .start: start()
-        case .stop: stop()
+        case .handsFree: goHandsFree()
+        case .edit: if isRecording { indicator.hint = "Say what to change" }
+        case .stop(let edit): stop(edit: edit)
         case .cancel: cancel()
         }
     }
 
     private func start() {
         guard permissions.microphone else { onNeedsSetup?(); return }
-        guard !settings.elevenLabsKey.isEmpty else { onNeedsKey?(); return }
+        guard !settings.speechKey.isEmpty else { onNeedsKey?(); return }
         isRecording = true
         indicator.show(.listening)
         recorder.start { [weak self] message in
@@ -56,36 +59,49 @@ final class DictationController {
             self.isRecording = false
             self.indicator.show(.message(message))
         }
-        engine.prewarm(cleanup: settings.cleanupEnabled && !settings.geminiKey.isEmpty)
+        engine.prewarm(settings.dictationConfig)
+    }
+
+    private func goHandsFree() {
+        guard isRecording else { return }
+        indicator.hint = "Tap fn when done"
+        handsFreeLimit = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(HoldToTalk.handsFreeLimit * 1_000_000_000))
+            if !Task.isCancelled { self?.stop(edit: false) }
+        }
     }
 
     private func cancel() {
+        handsFreeLimit?.cancel()
         guard isRecording else { return }
         isRecording = false
         recorder.cancel()
         indicator.show(pendingJobs > 0 ? .working : .hidden)
     }
 
-    private func stop() {
+    private func stop(edit: Bool) {
+        handsFreeLimit?.cancel()
         guard isRecording else { return }
         isRecording = false
         indicator.show(.working)
-        enqueue { [recorder] in await recorder.stop() }
+        enqueue(edit: edit) { [recorder] in await recorder.stop() }
     }
 
     func retryFailed() {
         guard let audio = failedAudio else { return }
         failedAudio = nil
         indicator.show(.working)
-        enqueue { audio }
+        enqueue(edit: false) { audio }
     }
 
-    private func enqueue(_ audio: @escaping () async -> Data) {
+    private func enqueue(edit: Bool, _ audio: @escaping () async -> Data) {
         let previous = lastJob
         let config = settings.dictationConfig
         pendingJobs += 1
         lastJob = Task {
-            let problem = await run(audio, config: config, after: previous)
+            let problem = edit
+                ? await runEdit(audio, config: config, after: previous)
+                : await run(audio, config: config, after: previous)
             pendingJobs -= 1
             // A newer recording owns the indicator while it runs.
             guard !isRecording else { return }
@@ -101,14 +117,14 @@ final class DictationController {
     private func run(_ audio: () async -> Data, config: DictationConfig, after previous: Task<Void, Never>?) async -> String? {
         let pcm = await audio()
         let released = ContinuousClock.now
-        // A working microphone always has some noise; pure zeros mean it is muted or blocked.
-        guard pcm.contains(where: { $0 != 0 }) else {
+        // Whisper makes up words for silence, so don't send any.
+        guard Self.isAudible(pcm) else {
             await previous?.value
-            return "No sound from the microphone"
+            return "Didn't hear anything"
         }
         let result: DictationResult
         do {
-            result = try await engine.process(pcm: pcm, config: config)
+            result = try await engine.process(clip: await Self.encode(pcm), config: config)
         } catch {
             await previous?.value
             failedAudio = pcm
@@ -120,8 +136,44 @@ final class DictationController {
         // Saved before pasting, so the text is safe even if the paste goes nowhere.
         let entry = HistoryEntry(result: result, app: NSWorkspace.shared.frontmostApplication?.localizedName)
         history.add(entry)
-        paster.paste(entry.pasted)
+        paster.paste(Spacing.separator(after: FocusedField.characterBeforeCursor, before: entry.pasted) + entry.pasted)
         log.info("Pasted after \(String(describing: ContinuousClock.now - released), privacy: .public)")
         return result.cleanupProblem.map { "Pasted without cleanup. \($0)" }
+    }
+
+    /// Rewrites the selected text the way the user says. If anything fails, the text stays as it was.
+    private func runEdit(_ audio: () async -> Data, config: DictationConfig, after previous: Task<Void, Never>?) async -> String? {
+        let pcm = await audio()
+        await previous?.value
+        guard Self.isAudible(pcm) else { return "Didn't hear anything" }
+        guard !config.cleanupKey.isEmpty else { return "Editing needs the cleanup model's API key" }
+        let app = NSWorkspace.shared.frontmostApplication
+        guard let selection = await paster.selectedText() else { return "Select some text first" }
+        do {
+            let result = try await engine.edit(selection, clip: await Self.encode(pcm), config: config)
+            guard let edited = result.cleaned else { return "Didn't catch any words" }
+            history.add(HistoryEntry(result: result, app: app?.localizedName))
+            // The selection is only there to replace in the app it was made in.
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app?.processIdentifier else {
+                return "You switched apps. The new text is in History."
+            }
+            paster.paste(edited)
+            return nil
+        } catch {
+            return "Text not changed. \(error.localizedDescription)"
+        }
+    }
+
+    private static func encode(_ pcm: Data) async -> AudioClip {
+        await Task.detached(priority: .userInitiated) {
+            AudioEncoder.clip(pcm: pcm, sampleRate: Recorder.sampleRate)
+        }.value
+    }
+
+    /// True if anything in the 16-bit samples is louder than about -50 dB.
+    private static func isAudible(_ pcm: Data) -> Bool {
+        pcm.withUnsafeBytes { bytes in
+            bytes.bindMemory(to: Int16.self).contains { $0 > 100 || $0 < -100 }
+        }
     }
 }

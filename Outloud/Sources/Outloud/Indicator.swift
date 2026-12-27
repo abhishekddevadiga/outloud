@@ -9,6 +9,8 @@ final class Indicator: ObservableObject {
     static let barCount = 24
 
     @Published private(set) var phase = Phase.hidden
+    /// Shown next to the waveform while listening.
+    @Published var hint: String?
     @Published private(set) var levels = [Float](repeating: 0, count: barCount)
 
     private lazy var panel: NSPanel = {
@@ -29,7 +31,10 @@ final class Indicator: ObservableObject {
 
     func show(_ phase: Phase) {
         hideTask?.cancel()
-        if phase == .listening { levels = Array(repeating: 0, count: Self.barCount) }
+        if phase == .listening {
+            levels = Array(repeating: 0, count: Self.barCount)
+            hint = nil
+        }
         self.phase = phase
         guard phase != .hidden else { return panel.orderOut(nil) }
         if let area = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
@@ -69,6 +74,7 @@ struct IndicatorView: View {
                     }
                     .frame(height: 24)
                     .animation(.linear(duration: 0.05), value: indicator.levels)
+                    if let hint = indicator.hint { Text(hint) }
                 }
                 .accessibilityLabel("Outloud is listening")
             case .working:

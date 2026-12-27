@@ -10,7 +10,7 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Set up Outloud").font(.title2.bold())
-                Text("Hold fn, speak, let go. Your words appear at the cursor.").foregroundStyle(.secondary)
+                Text("Hold fn, speak, let go. Your words appear at the cursor. Double-tap fn to keep your hands free.").foregroundStyle(.secondary)
             }
             step(done: permissions.microphone, title: "Microphone", button: "Allow Microphone",
                  text: "So Outloud can hear you. If macOS doesn't ask, go to System Settings → Privacy & Security → Microphone and turn on Outloud.",
@@ -21,8 +21,8 @@ struct SetupView: View {
             step(done: !permissions.fnKeyIsTaken, title: "Free up the fn key", button: "Open Keyboard",
                  text: "Otherwise fn also opens the emoji picker or switches language. Go to System Settings → Keyboard and set “Press 🌐 key to” (or “Press fn key to”) to “Do Nothing”.",
                  action: permissions.openKeyboardSettings)
-            step(done: !settings.elevenLabsKey.isEmpty, title: "API keys", button: "Open Settings",
-                 text: "Paste your ElevenLabs key, and your Gemini key if you want cleanup.",
+            step(done: !settings.speechKey.isEmpty, title: "API keys", button: "Open Settings",
+                 text: "Paste a free Groq key (or an ElevenLabs one), and a Gemini key if you want Gemini cleanup.",
                  action: openSettings)
         }
         .padding(24)

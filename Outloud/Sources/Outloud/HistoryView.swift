@@ -84,8 +84,9 @@ private struct HistoryRow: View {
                     Text(entry.date, format: .dateTime.hour().minute())
                     if let app = entry.app { Text(app) }
                     if entry.cleaned == nil {
-                        Text(entry.cleanupProblem.map { "Not cleaned: \($0)" } ?? "Cleanup was off")
+                        Text(entry.cleanupProblem.map { "Not cleaned: \($0)" } ?? "Not cleaned")
                     }
+                    if let timing { Text(timing) }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -103,6 +104,14 @@ private struct HistoryRow: View {
             Button("Copy", action: copy)
             Button("Delete", role: .destructive, action: delete)
         }
+    }
+
+    /// Shows which step to blame when a dictation felt slow.
+    private var timing: String? {
+        guard let speech = entry.speechSeconds else { return nil }
+        let speechText = String(format: "Speech %.1f s", speech)
+        guard let cleanup = entry.cleanupSeconds else { return speechText }
+        return speechText + String(format: ", cleanup %.1f s", cleanup)
     }
 
     private func copy() {

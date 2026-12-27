@@ -3,28 +3,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-public enum GeminiModel: String, CaseIterable, Identifiable, Sendable {
-    case flash36 = "gemini-3.6-flash"
-    case flash38 = "gemini-3.8-flash"
-
-    public var id: String { rawValue }
-
-    public var label: String {
-        switch self {
-        case .flash36: return "Gemini 3.6 Flash (fastest)"
-        case .flash38: return "Gemini 3.8 Flash (newest)"
-        }
-    }
-
-    /// The lowest level each model accepts. 3.8 Flash returns an error for MINIMAL.
-    var thinkingLevel: String {
-        switch self {
-        case .flash36: return "MINIMAL"
-        case .flash38: return "LOW"
-        }
-    }
-}
-
 /// Gemini API: POST /v1beta/models/{model}:generateContent
 public enum Gemini {
     static let service = "Gemini"
@@ -48,17 +26,15 @@ public enum Gemini {
         let candidates: [Candidate]?
     }
 
-    static func request(text: String, instructions: String, model: GeminiModel, apiKey: String) throws -> URLRequest {
-        var request = URLRequest(url: URL(string: "\(host.absoluteString)/v1beta/models/\(model.rawValue):generateContent")!)
+    static func request(text: String, instructions: String, model: String, thinkingLevel: String, apiKey: String) throws -> URLRequest {
+        var request = URLRequest(url: URL(string: "\(host.absoluteString)/v1beta/models/\(model):generateContent")!)
         request.httpMethod = "POST"
-        // Give up fairly soon: the raw text is ready to paste. Long dictations get longer.
-        request.timeoutInterval = 10 + Double(text.count) / 400
         request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Request(
             systemInstruction: Content(parts: [Part(text: instructions)]),
             contents: [Content(role: "user", parts: [Part(text: text)])],
-            generationConfig: .init(thinkingConfig: .init(thinkingLevel: model.thinkingLevel))
+            generationConfig: .init(thinkingConfig: .init(thinkingLevel: thinkingLevel))
         ))
         return request
     }

@@ -1,7 +1,7 @@
 import AVFoundation
 
-/// Captures the default microphone as 16 kHz mono 16-bit PCM, exactly what Scribe wants,
-/// so nothing needs converting or encoding after the key is released.
+/// Captures the default microphone as 16 kHz mono 16-bit PCM, the
+/// rate speech models work at.
 final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     static let sampleRate = 16_000
     /// People let go of the key while still finishing the last word.
@@ -57,23 +57,26 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @u
         await withCheckedContinuation { continuation in
             control.async {
                 Thread.sleep(forTimeInterval: Self.tail)
-                continuation.resume(returning: self.finish())
+                // Hand the audio over first: shutting the microphone down takes a while.
+                continuation.resume(returning: self.takeAudio())
+                self.session?.stopRunning()
             }
         }
     }
 
     func cancel() {
-        control.async { _ = self.finish() }
+        control.async {
+            _ = self.takeAudio()
+            self.session?.stopRunning()
+        }
     }
 
-    private func finish() -> Data {
-        let recorded = samples.sync {
+    private func takeAudio() -> Data {
+        samples.sync {
             isCapturing = false
             defer { pcm = Data() }
             return pcm
         }
-        session?.stopRunning()
-        return recorded
     }
 
     /// Reuses the session unless the default microphone changed (headphones plugged in, …).

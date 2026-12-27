@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         permissions.onChange = { [weak self] in self?.applyPermissions() }
         applyPermissions()
 
-        if !permissions.allGranted || settings.elevenLabsKey.isEmpty { showSetup() } else { showHistory() }
+        if !permissions.allGranted || settings.speechKey.isEmpty { showSetup() } else { showHistory() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

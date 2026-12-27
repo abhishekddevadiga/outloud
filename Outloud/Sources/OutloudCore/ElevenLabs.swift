@@ -8,33 +8,22 @@ public enum ElevenLabs {
     static let service = "ElevenLabs"
     public static let host = URL(string: "https://api.elevenlabs.io")!
 
-    /// `pcm` must be 16 kHz, mono, 16-bit little-endian samples with no header.
-    static func request(pcm: Data, apiKey: String, boundary: String = "outloud-\(UUID().uuidString)") -> URLRequest {
-        let fields = [
-            ("model_id", "scribe_v2"),
-            // Headerless PCM skips server-side decoding; ElevenLabs documents it as lower latency.
-            ("file_format", "pcm_s16le_16"),
-            ("timestamps_granularity", "none"),
-            ("diarize", "false"),
-            // Otherwise "(laughter)" and the like would be typed into the user's document.
-            ("tag_audio_events", "false"),
-            // Keep the "um"s: the raw version has to be raw. Gemini does the cleaning.
-            ("no_verbatim", "false"),
-        ]
-        var body = Data(capacity: pcm.count + 1024)
-        for (name, value) in fields {
-            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
-        }
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.pcm\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8))
-        body.append(pcm)
-        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-
+    static func request(clip: AudioClip, modelID: String, language: String, apiKey: String, boundary: String = newBoundary()) -> URLRequest {
         var request = URLRequest(url: host.appendingPathComponent("v1/speech-to-text"))
         request.httpMethod = "POST"
         request.timeoutInterval = 60
         request.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
-        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        request.httpBody = body
+        var fields = [
+            ("model_id", modelID),
+            ("timestamps_granularity", "none"),
+            ("diarize", "false"),
+            // Otherwise "(laughter)" and the like would be typed into the user's document.
+            ("tag_audio_events", "false"),
+            // Keep the "um"s: the raw version has to be raw. The cleanup step removes them.
+            ("no_verbatim", "false"),
+        ]
+        if !language.isEmpty { fields.append(("language_code", language)) }
+        request.setMultipartBody(clip: clip, boundary: boundary, fields: fields)
         return request
     }
 

@@ -7,6 +7,8 @@ public struct HistoryEntry: Codable, Identifiable, Equatable, Sendable {
     public var cleaned: String?
     public var cleanupProblem: String?
     public var app: String?
+    public var speechSeconds: Double?
+    public var cleanupSeconds: Double?
 
     /// What actually landed in the user's document.
     public var pasted: String { cleaned ?? raw }
@@ -18,6 +20,8 @@ public struct HistoryEntry: Codable, Identifiable, Equatable, Sendable {
         self.cleaned = result.cleaned
         self.cleanupProblem = result.cleanupProblem
         self.app = app
+        self.speechSeconds = result.speechSeconds
+        self.cleanupSeconds = result.cleanupSeconds
     }
 }
 
